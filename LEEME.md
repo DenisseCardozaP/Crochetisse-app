@@ -1,4 +1,4 @@
-# ACTUALIZACIÓN 20 · Cobrar sin internet, borrar bazar y resultados por bazar
+Hola # ACTUALIZACIÓN 20 · Cobrar sin internet, borrar bazar y resultados por bazar
 
 - **Cobrar sin internet:** la app ahora guarda los métodos de pago, comisiones y precios de estambre apenas la abres con internet (antes solo los guardaba si abrías "Vender" con internet). Si la señal es mala y no responde en 6 segundos, usa lo guardado. IMPORTANTE: abre la app con internet antes de cada bazar, aunque sea un momento.
 - **Borrar bazar:** en Bazares > abre el bazar > "Borrar bazar" (solo si no tiene ventas). Quita también su mesa del cálculo de ganancias. Si ya tiene ventas, usa "Datos del bazar" para poner la mesa en 0 y ciérralo.
