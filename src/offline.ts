@@ -61,7 +61,11 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
 // Pide al servidor; si funciona, guarda copia local. Si no hay conexión, usa la última copia.
 export async function fetchWithCache<T>(key: string, fetcher: () => Promise<T>): Promise<{ data: T | null; fromCache: boolean }> {
   try {
-    const data = await fetcher()
+    // Con señal débil la petición puede quedarse colgada: a los 6 s se usa la copia guardada
+    const data = await Promise.race([
+      fetcher(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
+    ])
     await cacheSet(key, data)
     return { data, fromCache: false }
   } catch {

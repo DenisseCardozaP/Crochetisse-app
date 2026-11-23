@@ -1,3 +1,28 @@
+# ACTUALIZACIÓN 20 · Cobrar sin internet, borrar bazar y resultados por bazar
+
+- **Cobrar sin internet:** la app ahora guarda los métodos de pago, comisiones y precios de estambre apenas la abres con internet (antes solo los guardaba si abrías "Vender" con internet). Si la señal es mala y no responde en 6 segundos, usa lo guardado. IMPORTANTE: abre la app con internet antes de cada bazar, aunque sea un momento.
+- **Borrar bazar:** en Bazares > abre el bazar > "Borrar bazar" (solo si no tiene ventas). Quita también su mesa del cálculo de ganancias. Si ya tiene ventas, usa "Datos del bazar" para poner la mesa en 0 y ciérralo.
+- **Resultados del bazar:** al abrir un bazar con ventas, aparece "Resultados del bazar": lo más vendido, lo que más dinero dejó, % de lo que llevaste que se vendió, ticket promedio, hora con más ventas, qué se agotó, qué no se vendió, tabla por producto (incluye estambre) y cobros por método.
+
+Pasos:
+1. Supabase > SQL Editor > New query > pega TODO `supabase/0018_borrar_bazar.sql` > Run. UNA sola vez.
+2. Sube la carpeta a GitHub. Abre la app con internet y recarga una vez para que tome la versión nueva.
+
+---
+
+# ACTUALIZACIÓN 19 · Variantes guardadas (siamés, negro, manchas...)
+
+- **Producción > Registrar producción:** después de configurar los colores/materiales de una pieza, escribe el nombre en **Variante** (ej. "Siamés") y toca "Guardar esta configuración como variante". La próxima vez que registres ese producto, escribe o elige "Siamés" y se cargan solos los colores y materiales extra.
+- Si cambias algo y quieres conservarlo, toca "Actualizar esta variante guardada". "Quitar variante guardada" la borra (las tandas ya registradas no cambian).
+- Las variantes son por producto y las cantidades son por pieza. Si la receta cambia y un material ya no está en ella, ese cambio se ignora al cargar.
+- El reset de datos de prueba conserva las variantes de los productos que conserves.
+
+Pasos:
+1. Supabase > SQL Editor > New query > pega TODO `supabase/0017_variantes_guardadas.sql` > Run. UNA sola vez. (Antes deben estar corridas la 0015 y la 0016.)
+2. Sube la carpeta a GitHub.
+
+---
+
 # ACTUALIZACIÓN 18 · Totales de lo que llevas al bazar
 
 - **Bazares > abrir un bazar:** arriba de la lista de precios ahora ves cuántas piezas llevas (sin bolsas), cuánto dinero llevas en producto a precio de venta y cuánto te queda sin vender. Se actualizan cuando cambias "Llevo" o el precio.

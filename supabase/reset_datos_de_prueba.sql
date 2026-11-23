@@ -70,6 +70,7 @@ create temp table t_products as select * from public.products where id in (selec
 create temp table t_versions as select * from public.product_versions where product_id in (select id from keep_products);
 create temp table t_components as select * from public.product_components where version_id in (select id from t_versions);
 create temp table t_prices as select * from public.product_prices where product_id in (select id from keep_products);
+create temp table t_variants as select * from public.product_variants where product_id in (select id from keep_products);
 
 -- 3. Vaciar (TRUNCATE no dispara los candados de "no se puede borrar"; se hace todo junto por las relaciones)
 truncate table
@@ -80,7 +81,7 @@ truncate table
   public.product_stock_movements, public.production_runs, public.yarn_transfers,
   public.purchase_voids, public.purchase_lines, public.purchases,
   public.stock_movements, public.item_price_history,
-  public.product_prices, public.product_components, public.product_versions, public.products,
+  public.product_variants, public.product_prices, public.product_components, public.product_versions, public.products,
   public.audit_log;
 
 delete from public.items where id not in (select id from keep_items);
@@ -96,6 +97,7 @@ from t_products t where t.id = p.id and t.default_packaging_id in (select id fro
 insert into public.product_versions select * from t_versions;
 insert into public.product_components select * from t_components;
 insert into public.product_prices select * from t_prices;
+insert into public.product_variants select * from t_variants;
 
 -- 5. Costo actual de los insumos conservados
 insert into public.item_price_history (item_id, valid_from, purchase_price, supplier_id, source, note)

@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { ErrorBox } from './ui'
 import { friendlyError } from './format'
+import { loadRefData } from './offline'
 import Items from './pages/Items'
 import Catalogs from './pages/Catalogs'
 import Settings from './pages/Settings'
@@ -113,6 +114,16 @@ function Shell({ email, profile }: { email: string; profile: Profile }) {
   const [tab, setTab] = useState<Tab>(navigator.onLine ? 'dashboard' : 'pos')
   const [menu, setMenu] = useState(false)
   const isOwner = profile.role === 'owner'
+
+  // Deja guardados los métodos de pago, comisiones y precios de estambre para poder cobrar sin internet
+  useEffect(() => {
+    const warm = () => {
+      if (navigator.onLine) loadRefData()
+    }
+    warm()
+    window.addEventListener('online', warm)
+    return () => window.removeEventListener('online', warm)
+  }, [])
 
   const groups: { title: string; items: { id: Tab; label: string; owner?: boolean }[] }[] = [
     { title: 'Hoy', items: [{ id: 'dashboard', label: 'Panel' }, { id: 'pos', label: 'Vender' }] },

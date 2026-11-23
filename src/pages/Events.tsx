@@ -114,6 +114,117 @@ function EventForm(props: { event: Summary | null; onSaved: () => void; onClose:
   )
 }
 
+function EventResults(props: { list: StatusRow[]; sales: SaleRow[]; lines: SaleLine[]; voided: Set<string>; methods: Map<string, string> }) {
+  const live = props.sales.filter((x) => !props.voided.has(x.id))
+  if (live.length === 0) return null
+  const goods = props.list.filter((x) => x.kind !== 'packaging')
+  const liveIds = new Set(live.map((x) => x.id))
+  const yarn = new Map<string, { qty: number; revenue: number }>()
+  for (const l of props.lines) {
+    if (l.line_type !== 'item' || !liveIds.has(l.sale_id)) continue
+    const cur = yarn.get(l.description) ?? { qty: 0, revenue: 0 }
+    cur.qty += Number(l.qty)
+    cur.revenue += Number(l.qty) * Number(l.unit_price)
+    yarn.set(l.description, cur)
+  }
+  const rank = [
+    ...goods.filter((x) => Number(x.qty_sold) > 0).map((x) => ({ name: x.name, qty: Number(x.qty_sold), revenue: Number(x.revenue), brought: Number(x.qty_brought), yarn: false })),
+    ...Array.from(yarn.entries()).map(([name, v]) => ({ name, qty: v.qty, revenue: v.revenue, brought: 0, yarn: true })),
+  ].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
+  const byMoney = [...rank].sort((a, b) => b.revenue - a.revenue)[0]
+  const soldOut = goods.filter((x) => Number(x.qty_brought) > 0 && Number(x.qty_remaining) <= 0)
+  const unsold = goods.filter((x) => Number(x.qty_brought) > 0 && Number(x.qty_sold) === 0)
+  const brought = goods.reduce((n, x) => n + Number(x.qty_brought), 0)
+  const soldPieces = goods.reduce((n, x) => n + Number(x.qty_sold), 0)
+  const gross = live.reduce((n, x) => n + Number(x.total), 0)
+  const byMethod = new Map<string, { n: number; total: number }>()
+  for (const x of live) {
+    const k = props.methods.get(x.payment_method_id) ?? 'Otro'
+    const c = byMethod.get(k) ?? { n: 0, total: 0 }
+    c.n += 1
+    c.total += Number(x.total)
+    byMethod.set(k, c)
+  }
+  const byHour = new Map<number, number>()
+  for (const x of live) {
+    const h = Number(new Intl.DateTimeFormat('es-MX', { hour: 'numeric', hour12: false, timeZone: 'America/Mexico_City' }).format(new Date(x.sold_at))) % 24
+    byHour.set(h, (byHour.get(h) ?? 0) + 1)
+  }
+  const bestHour = Array.from(byHour.entries()).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]
+  const names = (xs: StatusRow[]) => xs.map((x) => x.name).join(', ')
+
+  return (
+    <>
+      <h3>Resultados del bazar</h3>
+      <ul className="kv">
+        <li>
+          <span>Más vendido (piezas)</span>
+          <b>{rank[0] ? `${rank[0].name} · ${rank[0].qty}` : '—'}</b>
+        </li>
+        <li>
+          <span>El que más dinero dejó</span>
+          <b>{byMoney ? `${byMoney.name} · ${money(byMoney.revenue.toFixed(2))}` : '—'}</b>
+        </li>
+        <li>
+          <span>Piezas vendidas de las que llevé</span>
+          <b>{brought > 0 ? `${soldPieces} de ${brought} (${Math.round((soldPieces / brought) * 100)}%)` : `${soldPieces}`}</b>
+        </li>
+        <li>
+          <span>Ticket promedio</span>
+          <b>{money((gross / live.length).toFixed(2))}</b>
+        </li>
+        {bestHour && (
+          <li>
+            <span>Hora con más ventas</span>
+            <b>
+              {bestHour[0]}:00 ({bestHour[1]} {bestHour[1] === 1 ? 'venta' : 'ventas'})
+            </b>
+          </li>
+        )}
+        <li>
+          <span>Se agotaron</span>
+          <b>{soldOut.length ? names(soldOut) : 'Ninguno'}</b>
+        </li>
+        <li>
+          <span>No se vendieron</span>
+          <b>{unsold.length ? names(unsold) : 'Ninguno'}</b>
+        </li>
+      </ul>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Vendidas</th>
+              <th>Dinero</th>
+              <th>De lo que llevé</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rank.map((r) => (
+              <tr key={(r.yarn ? 'y:' : 'p:') + r.name}>
+                <td>
+                  {r.name}
+                  {r.yarn && <span className="pill">estambre</span>}
+                </td>
+                <td>{r.qty}</td>
+                <td>{money(r.revenue.toFixed(2))}</td>
+                <td>{!r.yarn && r.brought > 0 ? `${Math.round((r.qty / r.brought) * 100)}%` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">
+        Cobros por método:{' '}
+        {Array.from(byMethod.entries())
+          .map(([k, v]) => `${k} ${money(v.total.toFixed(2))} (${v.n})`)
+          .join(' · ')}
+      </p>
+    </>
+  )
+}
+
 function EventDetail(props: { summary: Summary; others: Summary[]; onChanged: () => void; onClose: () => void }) {
   const ev = props.summary
   const [list, setList] = useState<StatusRow[]>([])
@@ -205,6 +316,14 @@ function EventDetail(props: { summary: Summary; others: Summary[]; onChanged: ()
     props.onChanged()
   }
 
+  async function deleteEvent() {
+    if (!confirm(`¿Borrar el bazar "${ev.name}"? Se borra también su lista de precios y piezas. No se puede deshacer.`)) return
+    const { error } = await supabase.rpc('delete_event', { p_event_id: ev.event_id })
+    if (error) return setError(friendlyError(error.message))
+    props.onChanged()
+    props.onClose()
+  }
+
   const inList = new Set(list.map((x) => x.product_id))
   const addable = opts.filter((o) => o.is_active && !inList.has(o.id))
   const sellList: EventProduct[] = list.map((x) => ({
@@ -227,6 +346,7 @@ function EventDetail(props: { summary: Summary; others: Summary[]; onChanged: ()
           </button>
         )}
         <button onClick={() => setEditing(true)}>Datos del bazar</button>
+        {sales.length === 0 && <button onClick={deleteEvent}>Borrar bazar</button>}
         {open ? <button onClick={() => setStatus('closed')}>Cerrar bazar</button> : <button onClick={() => setStatus('open')}>Reabrir</button>}
       </div>
       {!open && <p className="muted small">Bazar cerrado: ya no se registran ventas.</p>}
@@ -268,6 +388,8 @@ function EventDetail(props: { summary: Summary; others: Summary[]; onChanged: ()
           <b>{money(ev.card_sales)}</b>
         </li>
       </ul>
+
+      <EventResults list={list} sales={sales} lines={lines} voided={voided} methods={methods} />
 
       <h3>Lista de precios y piezas de este bazar</h3>
       <p className="hint">El precio se decide aquí, bazar por bazar. Al agregar un producto empieza con su precio de referencia o el sugerido.</p>

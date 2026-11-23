@@ -61,6 +61,12 @@ interface Part {
   item_id: string
   qty: string
 }
+interface SavedVariant {
+  id: string
+  name: string
+  swaps: { item_id: string; parts: { item_id: string; qty: number | string }[] }[]
+  extras: { item_id: string; qty: number | string }[]
+}
 
 function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; variants: string[]; onSaved: (msg: string) => void; onClose: () => void }) {
   const list = props.products.filter((p) => p.is_active && p.kind !== 'packaging')
@@ -75,6 +81,8 @@ function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; varian
   const [lines, setLines] = useState<RecipeLine[]>([])
   const [swaps, setSwaps] = useState<Record<string, Part[]>>({})
   const [extras, setExtras] = useState<Part[]>([])
+  const [saved, setSaved] = useState<SavedVariant[]>([])
+  const [varMsg, setVarMsg] = useState('')
   const prod = list.find((p) => p.id === productId)
   const itemById = useMemo(() => new Map(props.items.map((i) => [i.id, i])), [props.items])
 
@@ -82,6 +90,9 @@ function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; varian
     setSwaps({})
     setExtras([])
     setLines([])
+    setSaved([])
+    setVariant('')
+    setVarMsg('')
     if (!productId) return
     let cancelled = false
     ;(async () => {
@@ -93,6 +104,8 @@ function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; varian
         .order('valid_from', { ascending: false })
         .order('version_no', { ascending: false })
         .limit(1)
+      const sv = await supabase.from('product_variants').select('id, name, swaps, extras').eq('product_id', productId).eq('is_active', true).order('name')
+      if (!cancelled && !sv.error) setSaved((sv.data ?? []) as SavedVariant[])
       const vid = (v.data ?? [])[0]?.id
       if (!vid) return
       const c = await supabase.from('product_components').select('item_id, qty, waste_pct').eq('version_id', vid).not('item_id', 'is', null)
@@ -110,6 +123,51 @@ function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; varian
   }, [productId, date])
 
   const colorLines = lines.filter((l) => itemById.get(l.item_id)?.kind === 'material')
+
+  const matched = saved.find((x) => x.name.trim().toLowerCase() === variant.trim().toLowerCase())
+
+  function currentConfig() {
+    return {
+      swaps: Object.entries(swaps).map(([ref, parts]) => ({ item_id: ref, parts: parts.map((p) => ({ item_id: p.item_id, qty: p.qty })) })),
+      extras: extras.map((p) => ({ item_id: p.item_id, qty: p.qty })),
+    }
+  }
+  function applyVariant(name: string) {
+    setVariant(name)
+    setVarMsg('')
+    const m = saved.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase())
+    if (!m) return
+    const inRecipe = new Set(lines.map((l) => l.item_id))
+    const next: Record<string, Part[]> = {}
+    for (const sw of m.swaps) {
+      if (inRecipe.has(sw.item_id)) next[sw.item_id] = sw.parts.map((p) => ({ item_id: p.item_id, qty: String(p.qty) }))
+    }
+    setSwaps(next)
+    setExtras(m.extras.map((p) => ({ item_id: p.item_id, qty: String(p.qty) })))
+    setVarMsg('Se cargó la configuración guardada de esta variante.')
+  }
+  async function saveVariant() {
+    const name = variant.trim()
+    if (!name || !productId) return
+    if (extras.some((p) => !p.item_id || !isPositiveNumber(p.qty))) return setError('Completa material y cantidad en los materiales extra.')
+    if (Object.values(swaps).some((parts) => parts.some((p) => !isPositiveNumber(p.qty)))) return setError('Las cantidades de cada color deben ser mayores a 0.')
+    setError('')
+    const cfg = currentConfig()
+    const r = matched
+      ? await supabase.from('product_variants').update({ swaps: cfg.swaps, extras: cfg.extras }).eq('id', matched.id)
+      : await supabase.from('product_variants').insert({ product_id: productId, name, swaps: cfg.swaps, extras: cfg.extras })
+    if (r.error) return setError(friendlyError(r.error.message))
+    const sv = await supabase.from('product_variants').select('id, name, swaps, extras').eq('product_id', productId).eq('is_active', true).order('name')
+    if (!sv.error) setSaved((sv.data ?? []) as SavedVariant[])
+    setVarMsg(matched ? 'Variante actualizada.' : 'Variante guardada: la próxima vez solo elígela.')
+  }
+  async function deleteVariant() {
+    if (!matched || !confirm(`¿Quitar la variante guardada "${matched.name}"? Las tandas ya registradas no cambian.`)) return
+    const r = await supabase.from('product_variants').delete().eq('id', matched.id)
+    if (r.error) return setError(friendlyError(r.error.message))
+    setSaved((x) => x.filter((v) => v.id !== matched.id))
+    setVarMsg('Variante quitada.')
+  }
 
   function startSwap(l: RecipeLine) {
     setSwaps((s) => ({ ...s, [l.item_id]: [{ item_id: l.item_id, qty: l.per_piece }] }))
@@ -310,13 +368,26 @@ function ProduceForm(props: { products: ProductLite[]; items: ItemLite[]; varian
           </div>
         )}
         <Field label="Variante (opcional, ej. siamés, negro, manchas)">
-          <input list="run-variants" value={variant} onChange={(e) => setVariant(e.target.value)} />
+          <input list="run-variants" value={variant} onChange={(e) => applyVariant(e.target.value)} />
           <datalist id="run-variants">
-            {props.variants.map((v) => (
+            {Array.from(new Set([...saved.map((x) => x.name), ...props.variants])).map((v) => (
               <option key={v} value={v} />
             ))}
           </datalist>
         </Field>
+        {productId && variant.trim() && (
+          <div className="row-actions" style={{ marginBottom: 10 }}>
+            <button type="button" onClick={saveVariant}>
+              {matched ? 'Actualizar esta variante guardada' : 'Guardar esta configuración como variante'}
+            </button>
+            {matched && (
+              <button type="button" onClick={deleteVariant}>
+                Quitar variante guardada
+              </button>
+            )}
+            {varMsg && <span className="small">{varMsg}</span>}
+          </div>
+        )}
         <Field label="Nota (opcional)">
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
