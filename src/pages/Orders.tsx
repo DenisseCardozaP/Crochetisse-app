@@ -37,8 +37,9 @@ interface Summary {
 interface LineRow {
   id: string
   sort_no: number
-  line_type: 'product' | 'packaging' | 'custom'
+  line_type: 'product' | 'packaging' | 'custom' | 'item'
   product_id: string | null
+  item_id: string | null
   description: string
   qty: number
   unit_price: number
@@ -78,10 +79,18 @@ interface DraftComp {
   productId: string
   qty: string
 }
+interface YarnOpt {
+  id: string
+  name: string
+  brand: string | null
+  color: string | null
+  color_code: string | null
+}
 interface DraftLine {
   key: string
-  type: 'product' | 'packaging' | 'custom'
+  type: 'product' | 'packaging' | 'custom' | 'item'
   productId: string
+  itemId: string
   description: string
   qty: string
   price: string
@@ -116,6 +125,8 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
   const [withCard, setWithCard] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [yarn, setYarn] = useState<YarnOpt[]>([])
+  const [yarnQuote, setYarnQuote] = useState<Record<string, number>>({})
 
   const goods = props.products.filter((p) => p.is_active && p.kind !== 'packaging')
   const bags = props.products.filter((p) => p.is_active && p.kind === 'packaging')
@@ -126,13 +137,26 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
   }
 
   useEffect(() => {
+    supabase
+      .from('items')
+      .select('id, name, brand, color, color_code')
+      .eq('is_sellable', true)
+      .eq('is_active', true)
+      .order('name')
+      .order('color')
+      .then((r) => {
+        if (!r.error) setYarn((r.data ?? []) as YarnOpt[])
+      })
+  }, [])
+
+  useEffect(() => {
     if (!o0) return
     let alive = true
     ;(async () => {
       const [l, c] = await Promise.all([
         supabase
           .from('order_lines')
-          .select('id, sort_no, line_type, product_id, description, qty, unit_price, line_total, custom_unit_cost')
+          .select('id, sort_no, line_type, product_id, item_id, description, qty, unit_price, line_total, custom_unit_cost')
           .eq('order_id', o0.id)
           .order('sort_no'),
         supabase.from('order_line_components').select('line_id, component_product_id, qty'),
@@ -142,6 +166,8 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
       const comps = (c.data ?? []) as CompRow[]
       const rows = (l.data ?? []) as LineRow[]
       setBagId(rows.find((x) => x.line_type === 'packaging')?.product_id ?? '')
+      const itemsSum = rows.filter((x) => x.line_type === 'item').reduce((a, x) => a.plus(x.line_total), new Decimal(0))
+      if (itemsSum.gt(0)) setTotal(new Decimal(o0.total).minus(itemsSum).toFixed(2))
       setLines(
         rows
           .filter((x) => x.line_type !== 'packaging')
@@ -149,6 +175,7 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
             key: x.id,
             type: x.line_type,
             productId: x.product_id ?? '',
+            itemId: x.item_id ?? '',
             description: x.description,
             qty: String(x.qty),
             price: '',
@@ -164,20 +191,24 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
     }
   }, [o0])
 
-  function payload() {
-    const out: Record<string, unknown>[] = lines.map((l) => {
+  const hasGoods = lines.some((l) => l.type !== 'item')
+  const yarnLines = lines.filter((l) => l.type === 'item')
+
+  function payload(withoutYarn = false) {
+    const out: Record<string, unknown>[] = lines.filter((l) => !(withoutYarn && l.type === 'item')).map((l) => {
+      if (l.type === 'item') return { type: 'item', item_id: l.itemId, qty: l.qty }
       if (l.type === 'custom') return { type: 'custom', description: l.description, qty: l.qty, unit_cost: l.unitCost || '0' }
       const base: Record<string, unknown> = { type: 'product', product_id: l.productId, qty: l.qty }
       if (isGroup(l.productId) && l.comps.length > 0) base.components = l.comps.map((c) => ({ component_product_id: c.productId, qty: c.qty }))
       return base
     })
-    if (bagId) out.push({ type: 'packaging', product_id: bagId, qty: 1 })
+    if (bagId) out.push(hasGoods || withoutYarn ? { type: 'packaging', product_id: bagId, qty: 1 } : { type: 'packaging', product_id: bagId, qty: 1, unit_price: 0 })
     return out
   }
 
   // costo estimado y precio sugerido de TODO el pedido (lo calcula la base de datos)
   useEffect(() => {
-    const ready = lines.every((l) => (l.type === 'custom' ? l.description.trim() !== '' : l.productId !== '') && isPositiveNumber(l.qty))
+    const ready = lines.every((l) => (l.type === 'custom' ? l.description.trim() !== '' : l.type === 'item' ? l.itemId !== '' : l.productId !== '') && isPositiveNumber(l.qty))
     if (!ready || lines.length === 0) {
       setEstTotal(null)
       setSuggest(null)
@@ -185,12 +216,18 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
     }
     const t = window.setTimeout(async () => {
       const p = payload()
-      const [e, s] = await Promise.all([
+      const goodsOnly = payload(true)
+      const keys = lines.filter((l) => l.type === 'item').map((l) => l.key)
+      const [e, s, q] = await Promise.all([
         supabase.rpc('estimate_lines', { p_lines: p }),
-        supabase.rpc('suggest_order_price', { p_lines: p, p_include_card: withCard }),
+        goodsOnly.length > 0 ? supabase.rpc('suggest_order_price', { p_lines: goodsOnly, p_include_card: withCard }) : Promise.resolve({ data: null, error: null }),
+        keys.length > 0 ? supabase.rpc('quote_item_lines', { p_lines: lines.filter((l) => l.type === 'item').map((l) => ({ type: 'item', item_id: l.itemId, qty: l.qty })) }) : Promise.resolve({ data: [], error: null }),
       ])
       if (!e.error && Array.isArray(e.data)) setEstTotal((e.data as unknown[]).reduce<number>((a, v) => a + Number(v), 0))
-      if (!s.error && s.data) setSuggest(Number((s.data as { suggested_price: number }).suggested_price))
+      setSuggest(!s.error && s.data ? Number((s.data as { suggested_price: number }).suggested_price) : null)
+      const quote: Record<string, number> = {}
+      if (!q.error && Array.isArray(q.data)) (q.data as ({ line_total: number } | null)[]).forEach((x, i) => { if (x) quote[keys[i]] = Number(x.line_total) })
+      setYarnQuote(quote)
     }, 400)
     return () => window.clearTimeout(t)
   }, [lines, bagId, withCard])
@@ -198,8 +235,8 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
   function setLine(key: string, patch: Partial<DraftLine>) {
     setLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   }
-  function addLine(type: 'product' | 'custom') {
-    setLines([...lines, { key: crypto.randomUUID(), type, productId: '', description: '', qty: '1', price: '', unitCost: '0', custom: false, comps: [] }])
+  function addLine(type: 'product' | 'custom' | 'item') {
+    setLines([...lines, { key: crypto.randomUUID(), type, productId: '', itemId: '', description: '', qty: '1', price: '', unitCost: '0', custom: false, comps: [] }])
   }
   // Al elegir un ramo/arreglo, sus piezas de la receta aparecen para que las cambies
   async function pickProduct(key: string, id: string) {
@@ -212,7 +249,8 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
     setLines((cur) => cur.map((l) => (l.key === key && l.productId === id ? { ...l, comps: pieces } : l)))
   }
 
-  const totalD = D(total)
+  const yarnTotal = yarnLines.reduce((a, l) => a.plus(yarnQuote[l.key] ?? 0), new Decimal(0))
+  const totalD = (hasGoods ? D(total) : new Decimal(0)).plus(yarnTotal)
   const profit = estTotal === null ? null : totalD.minus(estTotal)
   const margin = profit && totalD.gt(0) ? profit.div(totalD).times(100) : null
 
@@ -220,9 +258,10 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
     e.preventDefault()
     if (!customer.trim()) return setError('Escribe el nombre del cliente.')
     if (lines.length === 0) return setError('Agrega al menos un producto.')
-    if (!isNonNegativeNumber(total)) return setError('Escribe el precio total del pedido.')
+    if (hasGoods && !isNonNegativeNumber(total)) return setError('Escribe el precio total del pedido.')
     for (const l of lines) {
-      if (l.type !== 'custom' && !l.productId) return setError('Hay un renglón sin producto.')
+      if (l.type === 'item' && !l.itemId) return setError('Hay un renglón de estambre sin color.')
+      if (l.type !== 'custom' && l.type !== 'item' && !l.productId) return setError('Hay un renglón sin producto.')
       if (l.type === 'custom' && !l.description.trim()) return setError('Un renglón libre necesita descripción.')
       if (!isPositiveNumber(l.qty)) return setError('Las cantidades deben ser mayores a 0.')
       if (l.type === 'product' && isGroup(l.productId)) {
@@ -239,7 +278,7 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
       p_due: due || null,
       p_notes: notes.trim() || null,
       p_lines: payload(),
-      p_total: total,
+      p_total: hasGoods ? total : null,
     })
     setBusy(false)
     if (error) return setError(friendlyError(error.message))
@@ -273,7 +312,18 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
             return (
               <div key={l.key} className="group-card" style={{ margin: '8px 0', padding: '8px 12px' }}>
                 <div className="grid2">
-                  {l.type === 'custom' ? (
+                  {l.type === 'item' ? (
+                    <Field label="Estambre (color)">
+                      <select value={l.itemId} onChange={(e) => setLine(l.key, { itemId: e.target.value })}>
+                        <option value="">Elegir...</option>
+                        {yarn.map((y) => (
+                          <option key={y.id} value={y.id}>
+                            {[y.name, y.brand, y.color, y.color_code ? `cód. ${y.color_code}` : null].filter(Boolean).join(' · ')}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  ) : l.type === 'custom' ? (
                     <Field label="Concepto extra (ej. envío)">
                       <input value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} />
                     </Field>
@@ -294,6 +344,11 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
                     <input inputMode="decimal" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                   </Field>
                 </div>
+                {l.type === 'item' && yarnQuote[l.key] !== undefined && (
+                  <p className="hint">
+                    Precio por cantidad: <b>{money(new Decimal(yarnQuote[l.key]).div(D(l.qty).gt(0) ? D(l.qty) : 1).toFixed(2))}</b> por madeja · subtotal <b>{money(yarnQuote[l.key])}</b>
+                  </p>
+                )}
                 {l.type === 'custom' && (
                   <Field label="Lo que te cuesta a ti (opcional, para calcular tu utilidad)">
                     <input inputMode="decimal" value={l.unitCost} onChange={(e) => setLine(l.key, { unitCost: e.target.value })} />
@@ -340,6 +395,9 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
             <button type="button" onClick={() => addLine('product')}>
               + Producto
             </button>
+            <button type="button" onClick={() => addLine('item')}>
+              + Estambre
+            </button>
             <button type="button" onClick={() => addLine('custom')}>
               + Concepto extra (envío, etc.)
             </button>
@@ -357,11 +415,18 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
           </Field>
 
           <h3>Precio del pedido</h3>
+          {yarnLines.length > 0 && (
+            <p className="hint">
+              El estambre se cobra a su precio por cantidad (los colores del mismo estambre se suman para el escalón): <b>{money(yarnTotal.toFixed(2))}</b>.
+              {hasGoods ? ' El precio de abajo es solo para los productos y conceptos; se suma al estambre.' : ''}
+            </p>
+          )}
           <ul className="kv">
             <li>
               <span>Costo estimado (materiales + tu mano de obra + empaque)</span>
               <b>{estTotal === null ? '—' : money(estTotal)}</b>
             </li>
+            {hasGoods && (
             <li>
               <span>Precio sugerido con tu ganancia</span>
               <b>
@@ -373,13 +438,23 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
                 )}
               </b>
             </li>
+            )}
           </ul>
+          {hasGoods && (
           <label className="inline">
             <input type="checkbox" checked={withCard} onChange={(e) => setWithCard(e.target.checked)} /> Incluir comisión de tarjeta en el sugerido
           </label>
-          <Field label="Precio total del pedido que le das al cliente">
-            <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} />
-          </Field>
+          )}
+          {hasGoods && (
+            <Field label={yarnLines.length > 0 ? 'Precio de los productos y conceptos (sin el estambre)' : 'Precio total del pedido que le das al cliente'}>
+              <input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} />
+            </Field>
+          )}
+          {yarnLines.length > 0 && (
+            <p className="hint">
+              Total del pedido: <b>{money(totalD.toFixed(2))}</b>
+            </p>
+          )}
           {profit && (
             <p className="hint">
               Tu utilidad con este precio: <b>{money(profit.toFixed(2))}</b>

@@ -24,6 +24,7 @@ interface Period {
   withdrawal_due: number
   withdrawn: number
   internal_margin: number
+  yarn_profit: number
 }
 interface Balance {
   total_due: number
@@ -220,8 +221,9 @@ export default function Earnings({ view }: { view: 'business' | 'payroll' }) {
       other: a.other + p.expense_other,
       shrink: a.shrink + p.shrink,
       kept: a.kept + p.business_share,
+      yarn: a.yarn + Number(p.yarn_profit ?? 0),
     }),
-    { net: 0, utility: 0, due: 0, wd: 0, labor: 0, share: 0, materials: 0, tables: 0, other: 0, shrink: 0, kept: 0 },
+    { yarn: 0, net: 0, utility: 0, due: 0, wd: 0, labor: 0, share: 0, materials: 0, tables: 0, other: 0, shrink: 0, kept: 0 },
   )
 
   return (
@@ -282,6 +284,11 @@ export default function Earnings({ view }: { view: 'business' | 'payroll' }) {
         <p className="muted">Cargando...</p>
       ) : view === 'business' ? (
         <>
+          {tot.yarn !== 0 && (
+            <p className="hint">
+              Dentro de la utilidad hay <b>{money(tot.yarn)}</b> de ganancia por vender estambre. Esa ganancia se queda completa en el negocio: no entra al reparto contigo.
+            </p>
+          )}
           <div className="table-wrap">
             <table className="table clickable">
               <thead>

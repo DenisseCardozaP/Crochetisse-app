@@ -1,3 +1,17 @@
+# ACTUALIZACIÓN 22 · Pedidos de estambre y ganancia del estambre para el negocio
+
+- **Pedidos > Nueva cotización > "+ Estambre":** eliges el color y la cantidad. El precio sale de tu tabla por cantidad (los colores del mismo estambre se suman para el escalón: 6 negro + 2 blanco = 8 madejas = $65 c/u). Pides el anticipo y el resto al entregar, igual que los demás pedidos; también sirve para envíos (cobra completo antes de entregar).
+- Al **entregar** el pedido baja el inventario del estambre y se guarda su costo real. Antes de entregar no se descuenta nada.
+- Puedes mezclar estambre con productos y conceptos: el precio que escribes aplica solo a los productos y conceptos, y se suma al del estambre.
+- **La ganancia del estambre de venta se queda en el negocio:** ya no entra al reparto contigo (50/50). Aplica a ventas de bazar y a pedidos. Tu parte se calcula solo con la utilidad de lo demás. Finanzas del negocio muestra cuánto fue.
+- Los retiros pendientes de periodos anteriores se recalculan con esta regla.
+
+Pasos:
+1. Supabase > SQL Editor > New query > pega TODO `supabase/0020_pedidos_estambre.sql` > Run. UNA sola vez. (Antes deben estar corridas de la 0014 a la 0019.)
+2. Sube la carpeta a GitHub y espera a que Vercel termine.
+
+---
+
 # ACTUALIZACIÓN 21 · Balance general, deudas que debo y equipo
 
 - **Balance general** (menú Dinero, solo dueña): una foto de hoy. LO QUE TENGO (dinero, lo que te deben, materiales, productos terminados a costo, equipo) menos LO QUE DEBO = lo que vale el negocio. Puede salir negativo al inicio; va subiendo conforme vendes y pagas.
