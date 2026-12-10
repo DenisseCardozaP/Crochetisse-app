@@ -22,6 +22,8 @@ interface Position {
   receivables_open: number
   projected: number
   inventory_value: number
+  payable_payments_out: number
+  payables_open: number
 }
 interface Movement {
   id: string
@@ -29,7 +31,19 @@ interface Movement {
   kind: string
   amount: number
   debtor: string | null
+  creditor: string | null
   note: string | null
+  voided: boolean
+}
+interface Payable {
+  id: string
+  creditor: string
+  concept: string | null
+  amount: number
+  owed_on: string
+  due_date: string | null
+  paid: number
+  balance: number
   voided: boolean
 }
 interface Receivable {
@@ -50,6 +64,7 @@ const KIND: Record<string, string> = {
   other_in: 'Otro ingreso',
   other_out: 'Otro egreso',
   receivable_payment: 'Cobro de deuda',
+  payable_payment: 'Pago de deuda',
 }
 const num = (o: any, keys: string[]) => {
   const r = { ...o }
@@ -57,12 +72,13 @@ const num = (o: any, keys: string[]) => {
   return r
 }
 
-type Form = 'opening' | 'movement' | 'receivable' | { collect: Receivable } | null
+type Form = 'opening' | 'movement' | 'receivable' | 'payable' | { collect: Receivable } | { pay: Payable } | null
 
 function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => void; onClose: () => void }) {
   const f = props.form
-  const kindOf = typeof f === 'string' ? f : 'collect'
-  const [amount, setAmount] = useState(typeof f === 'object' ? f.collect.balance.toFixed(2) : '')
+  const kindOf = typeof f === 'string' ? f : 'collect' in f ? 'collect' : 'pay'
+  const [amount, setAmount] = useState(typeof f === 'object' ? ('collect' in f ? f.collect.balance : f.pay.balance).toFixed(2) : '')
+  const [gotCash, setGotCash] = useState(false)
   const [date, setDate] = useState(todayMX())
   const [mkind, setMkind] = useState('contribution')
   const [text, setText] = useState('')
@@ -78,6 +94,8 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
     movement: 'Registrar movimiento de dinero',
     receivable: 'Nueva deuda a mi favor',
     collect: 'Registrar cobro',
+    payable: 'Nueva deuda: lo que debo',
+    pay: 'Registrar pago de una deuda',
   }
 
   async function submit(e: FormEvent) {
@@ -85,6 +103,7 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
     const n = Number(amount.replace(/[$,\s]/g, ''))
     if (!n || (kindOf !== 'opening' && n <= 0)) return setError('Escribe un monto válido.')
     if (kindOf === 'receivable' && !text.trim()) return setError('Escribe quién debe.')
+    if (kindOf === 'payable' && !text.trim()) return setError('Escribe a quién le debes.')
     setBusy(true)
     setError('')
     let r
@@ -94,6 +113,10 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
       r = await supabase.rpc('add_money_movement', { p_kind: mkind, p_amount: n, p_date: date, p_note: text.trim() || null, p_client_uuid: uuid })
     } else if (kindOf === 'receivable') {
       r = await supabase.rpc('add_receivable', { p_debtor: text.trim(), p_amount: n, p_concept: concept.trim() || null, p_owed_on: date, p_due_date: due || null, p_client_uuid: uuid })
+    } else if (kindOf === 'payable') {
+      r = await supabase.rpc('add_payable', { p_creditor: text.trim(), p_amount: n, p_concept: concept.trim() || null, p_owed_on: date, p_due_date: due || null, p_received_cash: gotCash, p_client_uuid: uuid })
+    } else if (kindOf === 'pay') {
+      r = await supabase.rpc('pay_payable', { p_payable_id: (f as { pay: Payable }).pay.id, p_amount: n, p_date: date, p_note: text.trim() || null, p_client_uuid: uuid })
     } else {
       r = await supabase.rpc('collect_receivable', { p_receivable_id: (f as { collect: Receivable }).collect.id, p_amount: n, p_date: date, p_note: text.trim() || null, p_client_uuid: uuid })
     }
@@ -124,6 +147,19 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
             </select>
           </Field>
         )}
+        {kindOf === 'payable' && (
+          <>
+            <Field label="¿A quién le debes?">
+              <input value={text} onChange={(e) => setText(e.target.value)} />
+            </Field>
+            <label className="inline" style={{ marginBottom: 10 }}>
+              <input type="checkbox" checked={gotCash} onChange={(e) => setGotCash(e.target.checked)} /> El dinero me entró hoy al negocio
+            </label>
+            <p className="muted small">
+              Márcalo solo si es un préstamo nuevo cuyo dinero entró después de tu saldo inicial. Si ya lo tenías (o ya lo gastaste) antes, déjalo sin marcar: la deuda cuenta en el balance, pero tu dinero no cambia.
+            </p>
+          </>
+        )}
         {kindOf === 'receivable' && (
           <Field label="¿Quién me debe?">
             <input value={text} onChange={(e) => setText(e.target.value)} />
@@ -135,7 +171,7 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
         <Field label="Fecha">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
-        {kindOf === 'receivable' && (
+        {(kindOf === 'receivable' || kindOf === 'payable') && (
           <div className="grid2">
             <Field label="Concepto (opcional)">
               <input value={concept} onChange={(e) => setConcept(e.target.value)} />
@@ -145,7 +181,7 @@ function FormModal(props: { form: NonNullable<Form>; onSaved: (msg: string) => v
             </Field>
           </div>
         )}
-        {kindOf !== 'receivable' && (
+        {kindOf !== 'receivable' && kindOf !== 'payable' && (
           <Field label="Nota (opcional)">
             <input value={text} onChange={(e) => setText(e.target.value)} />
           </Field>
@@ -168,14 +204,15 @@ export default function Money() {
   const [pos, setPos] = useState<Position | null>(null)
   const [moves, setMoves] = useState<Movement[]>([])
   const [recs, setRecs] = useState<Receivable[]>([])
+  const [pays, setPays] = useState<Payable[]>([])
   const [error, setError] = useState('')
   const [ok, setOk] = useState('')
   const [form, setForm] = useState<Form>(null)
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
-    const [p, m, r] = await Promise.all([supabase.rpc('money_position', { p_to: todayMX() }), supabase.rpc('list_money_movements'), supabase.rpc('list_receivables')])
-    const err = p.error ?? m.error ?? r.error
+    const [p, m, r, y] = await Promise.all([supabase.rpc('money_position', { p_to: todayMX() }), supabase.rpc('list_money_movements'), supabase.rpc('list_receivables'), supabase.rpc('list_payables')])
+    const err = p.error ?? m.error ?? r.error ?? y.error
     if (err) {
       setLoading(false)
       return setError(friendlyError(err.message))
@@ -183,11 +220,12 @@ export default function Money() {
     const p0: any = (p.data ?? [])[0]
     setPos(
       p0
-        ? num(p0, ['opening', 'sales_in', 'orders_in', 'contributions_in', 'other_in', 'collections_in', 'purchases_out', 'expenses_out', 'tables_out', 'withdrawals_out', 'other_out', 'balance', 'orders_receivable', 'receivables_open', 'projected', 'inventory_value'])
+        ? num(p0, ['opening', 'sales_in', 'orders_in', 'contributions_in', 'other_in', 'collections_in', 'purchases_out', 'expenses_out', 'tables_out', 'withdrawals_out', 'other_out', 'balance', 'orders_receivable', 'receivables_open', 'projected', 'inventory_value', 'payable_payments_out', 'payables_open'])
         : null,
     )
     setMoves((m.data ?? []).map((x: any) => num(x, ['amount'])))
     setRecs((r.data ?? []).map((x: any) => num(x, ['amount', 'collected', 'balance'])))
+    setPays((y.data ?? []).map((x: any) => num(x, ['amount', 'paid', 'balance'])))
     setLoading(false)
   }, [])
 
@@ -205,6 +243,14 @@ export default function Money() {
   async function voidRec(r: Receivable) {
     if (!confirm(`¿Anular la deuda de ${r.debtor} por ${money(r.amount)}?`)) return
     const { error } = await supabase.rpc('void_receivable', { p_id: r.id, p_reason: 'Anulada desde la pantalla de dinero' })
+    if (error) return setError(friendlyError(error.message))
+    setOk('Deuda anulada.')
+    load()
+  }
+
+  async function voidPay(r: Payable) {
+    if (!confirm(`¿Anular la deuda con ${r.creditor} por ${money(r.amount)}?`)) return
+    const { error } = await supabase.rpc('void_payable', { p_id: r.id, p_reason: 'Anulada desde la pantalla de dinero' })
     if (error) return setError(friendlyError(error.message))
     setOk('Deuda anulada.')
     load()
@@ -259,6 +305,11 @@ export default function Money() {
                 <div className="s">Pedidos {money(pos.orders_receivable)} · deudas {money(pos.receivables_open)}</div>
               </div>
               <div className="stat">
+                <div className="k">Yo debo</div>
+                <div className="n">{money(pos.payables_open)}</div>
+                <div className="s">Lo ves completo en Balance general</div>
+              </div>
+              <div className="stat">
                 <div className="k">Dinero + por cobrar</div>
                 <div className="n">{money(pos.projected)}</div>
                 <div className="s">Si todo se cobra</div>
@@ -280,6 +331,7 @@ export default function Money() {
                   {line('Gastos', pos.expenses_out, '−')}
                   {line('Mesas de bazar', pos.tables_out, '−')}
                   {line('Retiros (mi nómina)', pos.withdrawals_out, '−')}
+                  {line('Pagos de deudas', pos.payable_payments_out, '−')}
                   {line('Otros egresos', pos.other_out, '−')}
                   <tr>
                     <td>
@@ -352,6 +404,58 @@ export default function Money() {
           </div>
 
           <div className="section-head">
+            <h2 style={{ fontSize: 22 }}>Yo debo</h2>
+            <button onClick={() => setForm('payable')}>+ Nueva deuda</button>
+          </div>
+          <p className="muted small">Dinero que el negocio le debe a otras personas (préstamos, apoyos). Cada pago baja la deuda y sale de tu dinero del negocio.</p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>A quién</th>
+                  <th>Concepto</th>
+                  <th>Desde</th>
+                  <th>Debo</th>
+                  <th>Pagado</th>
+                  <th>Falta</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {pays.map((r) => (
+                  <tr key={r.id} style={r.voided ? { opacity: 0.5, textDecoration: 'line-through' } : undefined}>
+                    <td>{r.creditor}</td>
+                    <td>{r.concept ?? ''}{r.due_date ? <span className="muted small"> · pagar antes del {r.due_date}</span> : null}</td>
+                    <td>{r.owed_on}</td>
+                    <td>{money(r.amount)}</td>
+                    <td>{money(r.paid)}</td>
+                    <td>
+                      <b>{money(r.balance)}</b>
+                    </td>
+                    <td>
+                      {r.voided ? (
+                        <span className="pill">anulada</span>
+                      ) : (
+                        <div className="row-actions">
+                          {r.balance > 0 && hasOpening && <button onClick={() => setForm({ pay: r })}>Registrar pago</button>}
+                          <button onClick={() => voidPay(r)}>Anular</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {pays.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="muted">
+                      No debes nada (por ahora).
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="section-head">
             <h2 style={{ fontSize: 22 }}>Movimientos de dinero</h2>
           </div>
           <div className="table-wrap">
@@ -370,7 +474,7 @@ export default function Money() {
                   <tr key={m.id} style={m.voided ? { opacity: 0.5, textDecoration: 'line-through' } : undefined}>
                     <td>{m.moved_on}</td>
                     <td>{KIND[m.kind] ?? m.kind}</td>
-                    <td>{[m.debtor, m.note].filter(Boolean).join(' · ')}</td>
+                    <td>{[m.debtor, m.creditor, m.note].filter(Boolean).join(' · ')}</td>
                     <td>{m.amount < 0 ? '−' : ''}{money(Math.abs(m.amount))}</td>
                     <td>{m.voided ? <span className="pill">anulado</span> : <button onClick={() => voidMove(m)}>Anular</button>}</td>
                   </tr>

@@ -22,6 +22,7 @@ import Dashboard from './pages/Dashboard'
 import WhatToBring from './pages/WhatToBring'
 import Backup from './pages/Backup'
 import Money from './pages/Money'
+import Balance from './pages/Balance'
 import Logo from './Logo'
 
 export interface Profile {
@@ -65,6 +66,7 @@ type Tab =
   | 'settings'
   | 'backup'
   | 'money'
+  | 'balance'
 
 function Login() {
   const [email, setEmail] = useState('')
@@ -135,6 +137,7 @@ function Shell({ email, profile }: { email: string; profile: Profile }) {
       items: [
         { id: 'expenses', label: 'Gastos' },
         { id: 'money', label: 'Dinero del negocio', owner: true },
+        { id: 'balance', label: 'Balance general', owner: true },
         { id: 'earnings', label: 'Finanzas del negocio', owner: true },
         { id: 'payroll', label: 'Mi nómina', owner: true },
       ],
@@ -208,6 +211,7 @@ function Shell({ email, profile }: { email: string; profile: Profile }) {
         {tab === 'settings' && <Settings isOwner={isOwner} />}
         {tab === 'backup' && isOwner && <Backup />}
         {tab === 'money' && isOwner && <Money />}
+        {tab === 'balance' && isOwner && <Balance />}
       </main>
     </div>
   )

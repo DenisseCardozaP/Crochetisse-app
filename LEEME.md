@@ -1,4 +1,18 @@
-Hola # ACTUALIZACIÓN 20 · Cobrar sin internet, borrar bazar y resultados por bazar
+# ACTUALIZACIÓN 21 · Balance general, deudas que debo y equipo
+
+- **Balance general** (menú Dinero, solo dueña): una foto de hoy. LO QUE TENGO (dinero, lo que te deben, materiales, productos terminados a costo, equipo) menos LO QUE DEBO = lo que vale el negocio. Puede salir negativo al inicio; va subiendo conforme vendes y pagas.
+- **Yo debo** (en Dinero del negocio): registra a quién le debes, cuánto y la fecha prometida. Cada pago baja la deuda y sale del dinero del negocio. Si la deuda es un préstamo nuevo cuyo dinero entró después de tu saldo inicial, marca "El dinero me entró hoy"; si el dinero ya lo tenías (o ya lo gastaste) antes, déjalo sin marcar.
+- **Equipo y herramientas** (en Balance general): agrega con un valor aproximado de hoy (no importa cuánto costó). Es opcional.
+- Dinero del negocio ahora también muestra "Pagos de deudas" y "Yo debo".
+- El reset de datos de prueba ahora también limpia dinero, deudas y equipo.
+
+Pasos:
+1. Supabase > SQL Editor > New query > pega TODO `supabase/0019_balance_general.sql` > Run. UNA sola vez. (Antes deben estar corridas de la 0014 a la 0018.)
+2. Sube la carpeta a GitHub.
+
+---
+
+# ACTUALIZACIÓN 20 · Cobrar sin internet, borrar bazar y resultados por bazar
 
 - **Cobrar sin internet:** la app ahora guarda los métodos de pago, comisiones y precios de estambre apenas la abres con internet (antes solo los guardaba si abrías "Vender" con internet). Si la señal es mala y no responde en 6 segundos, usa lo guardado. IMPORTANTE: abre la app con internet antes de cada bazar, aunque sea un momento.
 - **Borrar bazar:** en Bazares > abre el bazar > "Borrar bazar" (solo si no tiene ventas). Quita también su mesa del cálculo de ganancias. Si ya tiene ventas, usa "Datos del bazar" para poner la mesa en 0 y ciérralo.

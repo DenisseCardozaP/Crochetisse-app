@@ -75,6 +75,8 @@ create temp table t_variants as select * from public.product_variants where prod
 -- 3. Vaciar (TRUNCATE no dispara los candados de "no se puede borrar"; se hace todo junto por las relaciones)
 truncate table
   public.expense_voids, public.expenses, public.withdrawal_voids, public.withdrawals,
+  public.money_movement_voids, public.money_movements, public.receivable_voids, public.receivables,
+  public.payable_voids, public.payables, public.equipment,
   public.order_payments, public.order_line_components, public.order_lines, public.orders, public.folio_counters,
   public.sale_voids, public.sale_lines, public.sales,
   public.event_products, public.events,
