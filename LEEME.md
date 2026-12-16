@@ -1,3 +1,17 @@
+# ACTUALIZACIÓN 23 · El precio sugerido de Pedidos ya es el de Productos
+
+- Por cada producto del pedido se usa el mismo cálculo de Productos: su IVA, su ganancia propia (si la tiene), su método y su redondeo. Cada pieza se redondea como en Productos y se multiplica por la cantidad.
+- Si cambiaste colores o materiales en el renglón, el sugerido usa ese costo real.
+- Los conceptos extra se suman a costo con tu ganancia general. El estambre no entra (se cobra por su tabla de precios).
+- La casilla "Incluir comisión de tarjeta" sigue igual: solo agrega la comisión cuando cobrarás con tarjeta. Sin la casilla, el sugerido va sin comisión.
+- Nota: Productos muestra su sugerido CON comisión de tarjeta si en Ajustes esa comisión "se pasa al precio". Con la casilla marcada, Pedidos da ese mismo precio.
+
+Pasos:
+1. Supabase > SQL Editor > New query > pega TODO `supabase/0021_pedido_sugerido_unificado.sql` > Run. UNA sola vez. (Antes deben estar corridas de la 0014 a la 0020.)
+2. Sube la carpeta a GitHub y espera a que Vercel termine.
+
+---
+
 # ACTUALIZACIÓN 22 · Pedidos de estambre y ganancia del estambre para el negocio
 
 - **Pedidos > Nueva cotización > "+ Estambre":** eliges el color y la cantidad. El precio sale de tu tabla por cantidad (los colores del mismo estambre se suman para el escalón: 6 negro + 2 blanco = 8 madejas = $65 c/u). Pides el anticipo y el resto al entregar, igual que los demás pedidos; también sirve para envíos (cobra completo antes de entregar).

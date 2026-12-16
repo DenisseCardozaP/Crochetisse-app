@@ -428,7 +428,7 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
             </li>
             {hasGoods && (
             <li>
-              <span>Precio sugerido con tu ganancia</span>
+              <span>Precio sugerido (el mismo de Productos, por cantidad)</span>
               <b>
                 {suggest === null ? '—' : money(suggest)}{' '}
                 {suggest !== null && (
@@ -442,7 +442,7 @@ function OrderForm(props: { order: Summary | null; products: ProductOpt[]; onSav
           </ul>
           {hasGoods && (
           <label className="inline">
-            <input type="checkbox" checked={withCard} onChange={(e) => setWithCard(e.target.checked)} /> Incluir comisión de tarjeta en el sugerido
+            <input type="checkbox" checked={withCard} onChange={(e) => setWithCard(e.target.checked)} /> Incluir comisión de tarjeta en el sugerido (si cobrarás con tarjeta)
           </label>
           )}
           {hasGoods && (
